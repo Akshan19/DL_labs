@@ -1,0 +1,329 @@
+# =========================================================
+# IMPORT LIBRARIES
+# =========================================================
+
+import kagglehub
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+import tensorflow as tf
+
+from tensorflow.keras.preprocessing.image import (
+    ImageDataGenerator,
+    load_img,
+    img_to_array
+)
+
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import (
+    Conv2D,
+    MaxPooling2D,
+    Flatten,
+    Dense,
+    Dropout
+)
+
+from tensorflow.keras.callbacks import EarlyStopping
+
+from sklearn.metrics import (
+    confusion_matrix,
+    classification_report
+)
+
+# =========================================================
+# DOWNLOAD DATASET
+# =========================================================
+
+path = kagglehub.dataset_download("emmarex/plantdisease")
+
+print("Dataset Path:", path)
+
+# =========================================================
+# IMAGE PARAMETERS
+# =========================================================
+
+img_size = 128
+batch_size = 32
+
+# =========================================================
+# IMAGE PREPROCESSING
+# =========================================================
+
+train_datagen = ImageDataGenerator(
+    rescale=1./255,
+    rotation_range=20,
+    zoom_range=0.2,
+    horizontal_flip=True,
+    validation_split=0.2
+)
+
+# Training Data
+train_data = train_datagen.flow_from_directory(
+    path,
+    target_size=(img_size, img_size),
+    batch_size=batch_size,
+    class_mode='categorical',
+    subset='training',
+    shuffle=True
+)
+
+# Validation Data
+val_data = train_datagen.flow_from_directory(
+    path,
+    target_size=(img_size, img_size),
+    batch_size=batch_size,
+    class_mode='categorical',
+    subset='validation',
+    shuffle=False
+)
+
+# =========================================================
+# BUILD CNN MODEL
+# =========================================================
+
+model = Sequential()
+
+# First Convolution Layer
+model.add(
+    Conv2D(
+        32,
+        (3,3),
+        activation='relu',
+        input_shape=(128,128,3)
+    )
+)
+
+model.add(MaxPooling2D(2,2))
+
+# Second Convolution Layer
+model.add(
+    Conv2D(
+        64,
+        (3,3),
+        activation='relu'
+    )
+)
+
+model.add(MaxPooling2D(2,2))
+
+# Third Convolution Layer
+model.add(
+    Conv2D(
+        128,
+        (3,3),
+        activation='relu'
+    )
+)
+
+model.add(MaxPooling2D(2,2))
+
+# Flatten Layer
+model.add(Flatten())
+
+# Dense Layers
+model.add(Dense(256, activation='relu'))
+
+model.add(Dropout(0.5))
+
+# Output Layer
+model.add(
+    Dense(
+        train_data.num_classes,
+        activation='softmax'
+    )
+)
+
+# =========================================================
+# MODEL SUMMARY
+# =========================================================
+
+model.summary()
+
+# =========================================================
+# COMPILE MODEL
+# =========================================================
+
+model.compile(
+    optimizer='adam',
+    loss='categorical_crossentropy',
+    metrics=['accuracy']
+)
+
+# =========================================================
+# EARLY STOPPING
+# =========================================================
+
+early_stop = EarlyStopping(
+    monitor='val_loss',
+    patience=3,
+    restore_best_weights=True
+)
+
+# =========================================================
+# TRAIN MODEL
+# =========================================================
+
+history = model.fit(
+    train_data,
+    epochs=10,
+    validation_data=val_data,
+    callbacks=[early_stop]
+)
+
+# =========================================================
+# MODEL EVALUATION
+# =========================================================
+
+loss, accuracy = model.evaluate(val_data)
+
+print("\nValidation Accuracy:", accuracy * 100)
+
+# =========================================================
+# PLOT TRAINING ACCURACY
+# =========================================================
+
+plt.figure(figsize=(8,6))
+
+plt.plot(
+    history.history['accuracy'],
+    label='Training Accuracy'
+)
+
+plt.plot(
+    history.history['val_accuracy'],
+    label='Validation Accuracy'
+)
+
+plt.xlabel("Epochs")
+plt.ylabel("Accuracy")
+
+plt.title("CNN Accuracy")
+
+plt.legend()
+
+plt.show()
+
+# =========================================================
+# PLOT TRAINING LOSS
+# =========================================================
+
+plt.figure(figsize=(8,6))
+
+plt.plot(
+    history.history['loss'],
+    label='Training Loss'
+)
+
+plt.plot(
+    history.history['val_loss'],
+    label='Validation Loss'
+)
+
+plt.xlabel("Epochs")
+plt.ylabel("Loss")
+
+plt.title("CNN Loss")
+
+plt.legend()
+
+plt.show()
+
+# =========================================================
+# CONFUSION MATRIX
+# =========================================================
+
+# Predictions
+predictions = model.predict(val_data)
+
+y_pred = np.argmax(predictions, axis=1)
+
+y_true = val_data.classes
+
+# Confusion Matrix
+cm = confusion_matrix(y_true, y_pred)
+
+plt.figure(figsize=(12,10))
+
+sns.heatmap(
+    cm,
+    annot=False,
+    cmap='Blues'
+)
+
+plt.title("Confusion Matrix")
+
+plt.xlabel("Predicted")
+plt.ylabel("Actual")
+
+plt.show()
+
+# =========================================================
+# CLASSIFICATION REPORT
+# =========================================================
+
+class_names = list(val_data.class_indices.keys())
+
+print("\nClassification Report:\n")
+
+print(
+    classification_report(
+        y_true,
+        y_pred,
+        target_names=class_names
+    )
+)
+
+# =========================================================
+# SAVE MODEL
+# =========================================================
+
+model.save("plant_disease_cnn_model.h5")
+
+print("\nModel Saved Successfully")
+
+# =========================================================
+# PREDICT SINGLE IMAGE
+# =========================================================
+
+# Example image path
+image_path = "sample_leaf.jpg"
+
+# Load image
+img = load_img(
+    image_path,
+    target_size=(128,128)
+)
+
+# Convert image to array
+img_array = img_to_array(img)
+
+# Normalize
+img_array = img_array / 255.0
+
+# Expand dimensions
+img_array = np.expand_dims(img_array, axis=0)
+
+# Prediction
+prediction = model.predict(img_array)
+
+predicted_class = np.argmax(prediction)
+
+class_labels = list(train_data.class_indices.keys())
+
+print("\nPredicted Disease:")
+print(class_labels[predicted_class])
+
+# =========================================================
+# DISPLAY IMAGE
+# =========================================================
+
+plt.imshow(load_img(image_path))
+
+plt.title(
+    f"Prediction: {class_labels[predicted_class]}"
+)
+
+plt.axis('off')
+
+plt.show()
